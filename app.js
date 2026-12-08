@@ -3848,7 +3848,8 @@ function renderStandardGraphGlobal(wrapper, best1RMValue, levels, standards) {
 					}
 				});
 				exObj.types = newTypes;
-				renderView('exercise-detail');
+				// Go back to the detail view instead of pushing it on top of the edit view
+				history.back();
 			});
 		} else if (viewName === 'settings') {
 			const backBtn = content.querySelector('.back-btn');
