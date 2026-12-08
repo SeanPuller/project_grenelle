@@ -751,6 +751,69 @@ body {
 	justify-content: space-between;
 }
 
+/* Edit Timers */
+.timers-subtitle {
+	margin-bottom: 16px;
+}
+
+.edit-timers {
+	display: flex;
+	flex-direction: column;
+	gap: 16px;
+	margin-bottom: 32px;
+	padding: 0 40px;
+}
+
+.timer-edit-row {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+}
+
+.timer-edit-main {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+}
+
+.timer-edit-label {
+	font-size: 14px;
+}
+
+.timer-edit-values {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+}
+
+.timer-edit-sub {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	font-size: 12px;
+	color: var(--text-light);
+}
+
+.timer-edit-remove {
+	font-size: 16px;
+	color: var(--text-light);
+	cursor: pointer;
+}
+
+.timer-edit-empty {
+	font-size: 13px;
+	color: var(--text-light);
+}
+
+.timer-edit-hint {
+	padding: 0 40px;
+	margin-top: -16px;
+	margin-bottom: 24px;
+	font-size: 12px;
+	color: var(--text-light);
+}
+
 .custom-checkbox {
 	display: flex;
 	align-items: center;

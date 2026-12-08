@@ -1217,6 +1217,27 @@ function renderStandardGraphGlobal(wrapper, best1RMValue, levels, standards) {
 		if (ex.restTimer === undefined) {
 			ex.restTimer = 0;
 		}
+		if (!Array.isArray(ex.timers)) {
+			ex.timers = [];
+			const legacyRest = parseInt(ex.restTimer, 10) || 0;
+			if (legacyRest > 0) {
+				ex.timers.push({ type: 'rest', duration: legacyRest, beepEvery: 0 });
+			}
+			if (Array.isArray(ex.exerciseTimers)) {
+				ex.exerciseTimers.forEach(t => {
+					ex.timers.push({
+						type: 'exercise',
+						duration: parseInt(t.duration, 10) || 0,
+						beepEvery: parseInt(t.beepEvery, 10) || 0
+					});
+				});
+			}
+			// The rest timer is the default timer
+			if (ex.timers.length === 0) {
+				ex.timers.push({ type: 'rest', duration: 0, beepEvery: 0 });
+			}
+			delete ex.exerciseTimers;
+		}
 		if (!Array.isArray(ex.pinnedDays)) {
 			ex.pinnedDays = [];
 		}
@@ -3082,101 +3103,139 @@ function renderStandardGraphGlobal(wrapper, best1RMValue, levels, standards) {
 						}
 
 						exObj.logs.push(logEntry);
-						// Auto-start rest timer if enabled and exercise has a rest timer set
-						const restTimerSecs = parseInt(exObj.restTimer, 10);
-						if (data.settings?.enableRestTimer !== false && restTimerSecs > 0) {
+						// Start the exercise timer(s), then the rest timer once they finish
+						const timerQueue = (exObj.timers || [])
+							.filter(t => (parseInt(t.duration, 10) || 0) > 0)
+							.filter(t => t.type !== 'rest' || data.settings?.enableRestTimer !== false)
+							.map(t => ({ seconds: parseInt(t.duration, 10) || 0, beepEvery: parseInt(t.beepEvery, 10) || 0 }));
+						if (timerQueue.length > 0) {
 							// Pass the timer via a small delay so renderView doesn't interrupt it
-							setTimeout(() => startCountDown(restTimerSecs), 50);
+							setTimeout(() => runTimerQueue(timerQueue), 50);
 						}
 						renderView('exercise-detail');
 					}
 				});
 				logSection.appendChild(addBtn);
 
-				// --- Rest Timer Row ---
-				const restRow = document.createElement('div');
-				restRow.style.display = 'flex';
-				restRow.style.alignItems = 'center';
-				restRow.style.justifyContent = 'space-between';
-				restRow.style.padding = '10px 0';
-				restRow.style.marginBottom = '8px';
-				restRow.style.borderTop = '1px solid var(--border-color)';
-				restRow.style.cursor = 'default';
+				// --- Timers ---
+				const makeTimerInput = (value, placeholder, max) => {
+					const inp = document.createElement('input');
+					inp.type = 'number';
+					inp.className = 'val-input';
+					inp.placeholder = placeholder;
+					inp.value = value || '';
+					inp.style.width = '40px';
+					inp.inputMode = 'numeric';
+					inp.min = '0';
+					if (max !== undefined) inp.max = String(max);
+					inp.addEventListener('focus', () => inp.select());
+					inp.addEventListener('keydown', (e) => {
+						if (e.key === 'Enter') {
+							e.stopPropagation();
+							inp.blur();
+						}
+					});
+					return inp;
+				};
 
-				const restLabel = document.createElement('span');
-				restLabel.textContent = 'rest';
-				restLabel.style.fontSize = '14px';
-				restRow.appendChild(restLabel);
+				const makeTimerUnit = (text) => {
+					const span = document.createElement('span');
+					span.className = 'unit';
+					span.textContent = text;
+					return span;
+				};
 
-				const restValueRow = document.createElement('div');
-				restValueRow.style.display = 'flex';
-				restValueRow.style.alignItems = 'center';
-				restValueRow.style.gap = '6px';
+				(exObj.timers || []).forEach(timer => {
+					const duration = parseInt(timer.duration, 10) || 0;
 
-				const currentRest = parseInt(exObj.restTimer, 10) || 0;
-				const restMinutes = Math.floor(currentRest / 60);
-				const restSeconds = currentRest % 60;
+					const timerRow = document.createElement('div');
+					timerRow.style.display = 'flex';
+					timerRow.style.flexDirection = 'column';
+					timerRow.style.gap = '8px';
+					timerRow.style.padding = '10px 0';
+					timerRow.style.marginBottom = '8px';
+					timerRow.style.borderTop = '1px solid var(--border-color)';
+					timerRow.style.cursor = 'default';
 
-				const restMinInput = document.createElement('input');
-				restMinInput.type = 'number';
-				restMinInput.className = 'val-input';
-				restMinInput.placeholder = 'min';
-				restMinInput.value = restMinutes || '';
-				restMinInput.style.width = '40px';
-				restMinInput.inputMode = 'numeric';
-				restMinInput.min = '0';
+					const timerHeader = document.createElement('div');
+					timerHeader.style.display = 'flex';
+					timerHeader.style.alignItems = 'center';
+					timerHeader.style.justifyContent = 'space-between';
 
-				const restMinLabel = document.createElement('span');
-				restMinLabel.className = 'unit';
-				restMinLabel.textContent = 'min';
+					const timerLabel = document.createElement('span');
+					timerLabel.textContent = timer.type === 'rest' ? 'rest timer' : 'exercise timer';
+					timerLabel.style.fontSize = '14px';
+					timerHeader.appendChild(timerLabel);
 
-				const restSecInput = document.createElement('input');
-				restSecInput.type = 'number';
-				restSecInput.className = 'val-input';
-				restSecInput.placeholder = 'sec';
-				restSecInput.value = restSeconds || '';
-				restSecInput.style.width = '40px';
-				restSecInput.inputMode = 'numeric';
-				restSecInput.min = '0';
-				restSecInput.max = '59';
+					const timerValues = document.createElement('div');
+					timerValues.style.display = 'flex';
+					timerValues.style.alignItems = 'center';
+					timerValues.style.gap = '6px';
 
-				const restSecLabel = document.createElement('span');
-				restSecLabel.className = 'unit';
-				restSecLabel.textContent = 'sec';
+					const timerMinInput = makeTimerInput(Math.floor(duration / 60), 'min');
+					const timerSecInput = makeTimerInput(duration % 60, 'sec', 59);
 
-				function saveRestTimer() {
-					const mins = parseInt(restMinInput.value, 10) || 0;
-					const secs = parseInt(restSecInput.value, 10) || 0;
-					const total = mins * 60 + secs;
-					exObj.restTimer = total > 0 ? total : 0;
-					saveData();
-				}
+					const saveTimerDuration = () => {
+						const mins = parseInt(timerMinInput.value, 10) || 0;
+						const secs = parseInt(timerSecInput.value, 10) || 0;
+						timer.duration = mins * 60 + secs;
+						saveData();
+					};
 
-				restMinInput.addEventListener('input', saveRestTimer);
-				restSecInput.addEventListener('input', saveRestTimer);
+					timerMinInput.addEventListener('input', saveTimerDuration);
+					timerSecInput.addEventListener('input', saveTimerDuration);
+					timerMinInput.addEventListener('keydown', (e) => {
+						if (e.key === 'Enter') {
+							e.stopPropagation();
+							timerSecInput.focus();
+							timerSecInput.select();
+						}
+					});
+					timerSecInput.addEventListener('keydown', (e) => {
+						if (e.key === 'Enter') {
+							e.stopPropagation();
+							timerSecInput.blur();
+						}
+					});
 
-				restMinInput.addEventListener('keydown', (e) => {
-					if (e.key === 'Enter') {
-						e.stopPropagation();
-						restSecInput.focus();
-						restSecInput.select();
+					timerValues.appendChild(timerMinInput);
+					timerValues.appendChild(makeTimerUnit('min'));
+					timerValues.appendChild(timerSecInput);
+					timerValues.appendChild(makeTimerUnit('sec'));
+					timerHeader.appendChild(timerValues);
+					timerRow.appendChild(timerHeader);
+
+					// The rest timer has no interval beep
+					if (timer.type === 'rest') {
+						logSection.appendChild(timerRow);
+						return;
 					}
+
+					const beepValues = document.createElement('div');
+					beepValues.style.display = 'flex';
+					beepValues.style.alignItems = 'center';
+					beepValues.style.justifyContent = 'flex-end';
+					beepValues.style.gap = '6px';
+
+					const beepText = document.createElement('span');
+					beepText.textContent = 'beep every';
+					beepText.style.fontSize = '12px';
+					beepText.style.color = 'var(--text-light)';
+
+					const beepInput = makeTimerInput(parseInt(timer.beepEvery, 10) || 0, 'off', 3599);
+					beepInput.style.width = '46px';
+					beepInput.addEventListener('input', () => {
+						timer.beepEvery = parseInt(beepInput.value, 10) || 0;
+						saveData();
+					});
+
+					beepValues.appendChild(beepText);
+					beepValues.appendChild(beepInput);
+					beepValues.appendChild(makeTimerUnit('sec'));
+					timerRow.appendChild(beepValues);
+
+					logSection.appendChild(timerRow);
 				});
-
-				restSecInput.addEventListener('keydown', (e) => {
-					if (e.key === 'Enter') {
-						e.stopPropagation();
-						restSecInput.blur();
-					}
-				});
-
-				restValueRow.appendChild(restMinInput);
-				restValueRow.appendChild(restMinLabel);
-				restValueRow.appendChild(restSecInput);
-				restValueRow.appendChild(restSecLabel);
-
-				restRow.appendChild(restValueRow);
-				logSection.appendChild(restRow);
 			}
 
 			const historyList = content.querySelector('.history-list');
@@ -3609,6 +3668,174 @@ function renderStandardGraphGlobal(wrapper, best1RMValue, levels, standards) {
 							}
 						}
 					});
+				});
+			}
+
+			// --- Timers ---
+			const timersContainer = content.querySelector('#edit-timers');
+			const timersHint = content.querySelector('#edit-timers-hint');
+
+			const makeTimerInput = (value, placeholder, max) => {
+				const inp = document.createElement('input');
+				inp.type = 'number';
+				inp.className = 'val-input';
+				inp.placeholder = placeholder;
+				inp.value = value || '';
+				inp.style.width = '40px';
+				inp.inputMode = 'numeric';
+				inp.min = '0';
+				if (max !== undefined) inp.max = String(max);
+				inp.addEventListener('focus', () => inp.select());
+				inp.addEventListener('keydown', (e) => {
+					if (e.key === 'Enter') {
+						e.stopPropagation();
+						inp.blur();
+					}
+				});
+				return inp;
+			};
+
+			const makeUnit = (text) => {
+				const span = document.createElement('span');
+				span.className = 'unit';
+				span.textContent = text;
+				return span;
+			};
+
+			const makeSmallLabel = (text) => {
+				const span = document.createElement('span');
+				span.className = 'timer-edit-sub';
+				span.textContent = text;
+				return span;
+			};
+
+			const makeTimerRow = (labelText, onRemove) => {
+				const row = document.createElement('div');
+				row.className = 'timer-edit-row';
+
+				const main = document.createElement('div');
+				main.className = 'timer-edit-main';
+
+				const label = document.createElement('span');
+				label.className = 'timer-edit-label';
+				label.textContent = labelText;
+				main.appendChild(label);
+
+				if (onRemove) {
+					const removeBtn = document.createElement('span');
+					removeBtn.className = 'material-icons-outlined timer-edit-remove';
+					removeBtn.textContent = 'close';
+					removeBtn.addEventListener('click', (e) => {
+						e.preventDefault();
+						e.stopPropagation();
+						onRemove();
+					});
+					main.appendChild(removeBtn);
+				}
+
+				row.appendChild(main);
+				return row;
+			};
+
+			const bindDurationInputs = (minInput, secInput, onChange) => {
+				const save = () => {
+					const mins = parseInt(minInput.value, 10) || 0;
+					const secs = parseInt(secInput.value, 10) || 0;
+					onChange(mins * 60 + secs);
+				};
+				minInput.addEventListener('input', save);
+				secInput.addEventListener('input', save);
+				minInput.addEventListener('keydown', (e) => {
+					if (e.key === 'Enter') {
+						e.stopPropagation();
+						secInput.focus();
+						secInput.select();
+					}
+				});
+			};
+
+			function buildTimerRow(timer, index) {
+				const duration = parseInt(timer.duration, 10) || 0;
+				const row = makeTimerRow(timer.type === 'rest' ? 'rest timer' : 'exercise timer', () => {
+					exObj.timers.splice(index, 1);
+					saveData();
+					renderTimers();
+				});
+				row.dataset.index = String(index);
+
+				const values = document.createElement('div');
+				values.className = 'timer-edit-values';
+
+				const minInput = makeTimerInput(Math.floor(duration / 60), 'min');
+				const secInput = makeTimerInput(duration % 60, 'sec', 59);
+				bindDurationInputs(minInput, secInput, (total) => {
+					timer.duration = total;
+					saveData();
+				});
+
+				values.appendChild(makeSmallLabel('time'));
+				values.appendChild(minInput);
+				values.appendChild(makeUnit('min'));
+				values.appendChild(secInput);
+				values.appendChild(makeUnit('sec'));
+
+				row.appendChild(values);
+
+				// The rest timer has no interval beep
+				if (timer.type !== 'rest') {
+					const beepRow = document.createElement('div');
+					beepRow.className = 'timer-edit-values';
+					const beepInput = makeTimerInput(parseInt(timer.beepEvery, 10) || 0, 'off', 3599);
+					beepInput.style.width = '46px';
+					beepInput.addEventListener('input', () => {
+						timer.beepEvery = parseInt(beepInput.value, 10) || 0;
+						saveData();
+					});
+
+					beepRow.appendChild(makeSmallLabel('beep every'));
+					beepRow.appendChild(beepInput);
+					beepRow.appendChild(makeUnit('sec'));
+					row.appendChild(beepRow);
+				}
+				return row;
+			}
+
+			function renderTimers() {
+				timersContainer.innerHTML = '';
+				exObj.timers.forEach((timer, index) => {
+					timersContainer.appendChild(buildTimerRow(timer, index));
+				});
+				if (timersHint) {
+					timersHint.style.display = exObj.timers.length > 1 ? '' : 'none';
+				}
+				// Long-press (touch) or drag (desktop) to reorder the timers
+				setupReorderable(timersContainer, exObj.timers, (newArray) => {
+					exObj.timers = newArray;
+					saveData();
+					renderTimers();
+				});
+			}
+
+			renderTimers();
+
+			const addTimerBtn = content.querySelector('#btn-add-timer');
+			if (addTimerBtn) {
+				addTimerBtn.addEventListener('click', () => {
+					openSelectionDialog('add timer', [
+						{ label: 'rest timer', value: 'rest' },
+						{ label: 'exercise timer', value: 'exercise' }
+					], (selection) => {
+						const choice = Array.isArray(selection) ? selection[0] : selection;
+						if (choice === 'rest' || choice === 'exercise') {
+							exObj.timers.push({ type: choice, duration: 0, beepEvery: 0 });
+							saveData();
+							renderTimers();
+							if (choice === 'rest') {
+								const restMinInput = timersContainer.querySelector('.val-input');
+								if (restMinInput) restMinInput.focus();
+							}
+						}
+					}, 'add new', false);
 				});
 			}
 
@@ -4463,6 +4690,10 @@ function renderStandardGraphGlobal(wrapper, best1RMValue, levels, standards) {
 	let timerEndTime = null;
 	let timerMode = null; // 'up', 'down', or null
 	let timerWakeLock = null;
+	let timerBeepEvery = 0;
+	let timerTotalSeconds = 0;
+	let timerLastBeepElapsed = 0;
+	let timerOnComplete = null;
 
 	function updateTimerDisplay() {
 		const m = Math.floor(timerSeconds / 60).toString().padStart(2, '0');
@@ -4595,6 +4826,10 @@ function renderStandardGraphGlobal(wrapper, best1RMValue, levels, standards) {
 			timerStartTime = null;
 			timerEndTime = null;
 			timerMode = null;
+			timerBeepEvery = 0;
+			timerTotalSeconds = 0;
+			timerLastBeepElapsed = 0;
+			timerOnComplete = null;
 		}
 		releaseWakeLock();
 		stopKeepAliveAudio();
@@ -4613,11 +4848,22 @@ function renderStandardGraphGlobal(wrapper, best1RMValue, levels, standards) {
 		} else if (timerMode === 'down') {
 			const remaining = Math.max(0, Math.ceil((timerEndTime - Date.now()) / 1000));
 			if (remaining <= 0) {
+				const onComplete = timerOnComplete;
 				stopTimer(true);
 				playTimerBeep();
+				if (onComplete) {
+					setTimeout(onComplete, 0);
+				}
 			} else {
 				timerSeconds = remaining;
 				updateTimerDisplay();
+				if (timerBeepEvery > 0) {
+					const elapsed = timerTotalSeconds - remaining;
+					if (elapsed >= timerLastBeepElapsed + timerBeepEvery) {
+						timerLastBeepElapsed = elapsed;
+						playTimerBeep();
+					}
+				}
 			}
 		}
 	}
@@ -4636,9 +4882,13 @@ function renderStandardGraphGlobal(wrapper, best1RMValue, levels, standards) {
 		tickTimer();
 	}
 
-	function startCountDown(seconds) {
+	function startCountDown(seconds, options = {}) {
 		stopTimer(true);
 		timerMode = 'down';
+		timerTotalSeconds = seconds;
+		timerBeepEvery = options.beepEvery || 0;
+		timerLastBeepElapsed = 0;
+		timerOnComplete = options.onComplete || null;
 		timerEndTime = Date.now() + seconds * 1000;
 		timerInterval = setInterval(tickTimer, 1000);
 		acquireWakeLock();
@@ -4648,6 +4898,20 @@ function renderStandardGraphGlobal(wrapper, best1RMValue, levels, standards) {
 		}
 		floatingTimer.style.opacity = '0.9';
 		tickTimer();
+	}
+
+	// Runs each timer in order: the next one (e.g. the rest timer) starts once the previous finishes
+	function runTimerQueue(queue, index = 0) {
+		const item = queue[index];
+		if (!item) return;
+		startCountDown(item.seconds, {
+			beepEvery: item.beepEvery || 0,
+			onComplete: () => {
+				if (index + 1 < queue.length) {
+					setTimeout(() => runTimerQueue(queue, index + 1), 700);
+				}
+			}
+		});
 	}
 
 	function syncTimerOnWake() {
